@@ -253,3 +253,69 @@ fn help_and_version_exit_successfully() {
     assert!(version.status.success());
     assert!(String::from_utf8_lossy(&version.stdout).starts_with("base64 "));
 }
+
+fn temp_file(name: &str, content: &[u8]) -> std::path::PathBuf {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, content).unwrap();
+    path
+}
+
+#[test]
+fn reads_file_argument_before_or_after_options() {
+    let path = temp_file("file-argument.txt", b"foobar");
+    let path = path.to_str().unwrap();
+    assert_eq!(run(&[path], b"ignored stdin").stdout, b"Zm9vYmFy\n");
+    assert_eq!(run(&["-w0", path], b"").stdout, b"Zm9vYmFy");
+    assert_eq!(run(&[path, "-w0"], b"").stdout, b"Zm9vYmFy");
+}
+
+#[test]
+fn directory_argument_reports_gnu_message() {
+    let output = run(&[env!("CARGO_MANIFEST_DIR")], b"");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stderr(&output), "base64: read error: Is a directory\n");
+}
+
+#[test]
+fn ignore_garbage_accepts_padding_between_garbage() {
+    assert_eq!(run(&["-di"], b"Zg=!=").stdout, b"f");
+    assert_eq!(run(&["-di"], b"Zm8!=\n").stdout, b"fo");
+}
+
+#[test]
+fn wrap_option_can_end_a_cluster() {
+    assert_eq!(run(&["-dw0"], b"Zm9vYmFy").stdout, b"foobar");
+    assert_eq!(run(&["-dw", "0"], b"Zm9vYmFy").stdout, b"foobar");
+    assert_eq!(run(&["-w4"], b"foobar").stdout, b"Zm9v\nYmFy\n");
+}
+
+#[test]
+fn closed_stdout_pipe_exits_silently_with_code_1() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_base64"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The encoded output is far larger than the pipe buffer, so the write fails
+    // once the reader is gone.
+    drop(child.stdout.take());
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = thread::spawn(move || {
+        let _ = stdin.write_all(&vec![b'a'; 10_000_000]);
+    });
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty(), "{}", stderr(&output));
+}
+
+#[test]
+fn os_errors_do_not_leak_rust_suffix() {
+    // `<` is not a valid file name on Windows; the exact text is localized.
+    let output = run(&["a<b"], b"");
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(message.starts_with("base64: a<b: "), "{message}");
+    assert!(!message.contains("os error"), "{message}");
+}

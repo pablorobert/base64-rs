@@ -392,12 +392,20 @@ fn raw_stdout() -> ManuallyDrop<File> {
     ManuallyDrop::new(unsafe { File::from_raw_handle(io::stdout().as_raw_handle()) })
 }
 
-/// GNU wording for the common cases, instead of the localized Windows message.
+/// GNU wording for the common cases. Anything else keeps the (localized) Windows
+/// text, without the "(os error N)" suffix that `io::Error` appends.
 fn system_message(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::NotFound => "No such file or directory".to_owned(),
         io::ErrorKind::PermissionDenied => "Permission denied".to_owned(),
-        _ => error.to_string(),
+        io::ErrorKind::StorageFull => "No space left on device".to_owned(),
+        _ => {
+            let text = error.to_string();
+            match text.rfind(" (os error ") {
+                Some(index) => text[..index].to_owned(),
+                None => text,
+            }
+        }
     }
 }
 
