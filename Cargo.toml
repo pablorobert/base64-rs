@@ -1,10 +1,15 @@
 [package]
-name = "base64"
+name = "base64-win"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
 description = "GNU-compatible base64 command for Windows"
 license = "MIT"
 repository = "https://github.com/pablorobert/base64-rs"
+
+[[bin]]
+name = "base64"
+path = "src/main.rs"
 
 [profile.release]
 opt-level = 3

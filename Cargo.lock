@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "base64"
+name = "base64-win"
 version = "0.1.0"
